@@ -18,13 +18,22 @@ function ccShowOverlayFor(status) {
 	if (!api?.show) return;
 	let title = '';
 	let html = '';
-	if (status === 'closed') {
+	if (status === 'closed' || status === 'notinstalled') {
 		title = 'Altec Cloud Connector is not running';
 		html = '<p>Please install or start the Altec Cloud Connector and reload this page.</p>' +
 			   '<p><a href="https://www.altec-connect.nl/wp-includes/cloudconnector/V8/cloudconnector8-8.0.0.0-win.exe" target="_blank" rel="noopener noreferrer">Download the Altec CloudConnector</a></p>';
 	} else if (status === 'blocked') {
 		title = 'Access blocked by Altec Cloud Connector';
 		html = '<p>This site is blocked in the Connector settings. Allow this site in the Connector and reload.</p>';
+	} else if (status === 'certificate') {
+		title = 'TLS/SSL certificate error';
+		html = '<p>A TLS/SSL certificate error prevented the secure WebSocket connection to Cloud Connector.</p>';
+	} else if (status === 'connection') {
+		title = 'Cloud Connector connection error';
+		html = '<p>A network error prevented the WebSocket connection (firewall, DNS, or client not reachable).</p>';
+	} else if (status === 'sslmismatch') {
+		title = 'SSL mode mismatch';
+		html = '<p>This page uses wss:// but the Client App SSL setting does not match (or the reverse). Align start(secure) with the Client App SSL setting.</p>';
 	}
 	if (title) api.show({ title, html, dismissible: true });
 }
@@ -54,7 +63,9 @@ function ccNormalizeStatus(status) {
 	if (status === 'connected' || status === 'open') return 'connected';
 	if (status === 'blocked') return 'blocked';
 	if (status === 'connecting' || status === 'waiting') return 'connecting';
-	// NEW (9.0.3): SslModeMismatch — wss:// page vs non-SSL client (or reverse)
+	if (status === 'notinstalled') return 'notinstalled';
+	if (status === 'certificate') return 'certificate';
+	if (status === 'connection') return 'connection';
 	if (status === 'sslmismatch' || status === 'ssl_mode_mismatch') return 'sslmismatch';
 	return 'closed';
 }
@@ -64,6 +75,9 @@ function ccStatusLabel(status) {
 		case 'connected': return 'connected';
 		case 'blocked': return 'blocked';
 		case 'connecting': return 'connecting';
+		case 'notinstalled': return 'not installed';
+		case 'certificate': return 'cert error';
+		case 'connection': return 'conn error';
 		case 'sslmismatch': return 'ssl mismatch';
 		default: return 'closed';
 	}
@@ -74,80 +88,123 @@ function ccStatusClass(status) {
 		case 'connected': return 'is-connected';
 		case 'blocked': return 'is-blocked';
 		case 'connecting': return 'is-connecting';
-		case 'sslmismatch': return 'is-blocked';
+		case 'notinstalled':
+		case 'certificate':
+		case 'connection':
+		case 'sslmismatch':
+			return 'is-blocked';
 		default: return 'is-closed';
 	}
 }
 
-//Check JSPM WebSocket status
+/**
+ * Map JSPM.WSStatus to UI + overlays.
+ * Possible websocket_status values:
+ * - Open
+ * - Closed
+ * - Blocked
+ * - NotInstalled
+ * - CertificateError
+ * - ConnectionError
+ * - SslModeMismatch (9.0.3+)
+ * - WaitingForUserResponse (treated as connecting)
+ */
 function jspmWSStatus() {
-	// If JSPM is not available at all, treat as closed
 	const hasJspm = !!(globalThis?.JSPM?.JSPrintManager && globalThis?.JSPM?.WSStatus);
 	if (!hasJspm) {
-		statusUpdate('closed');
-		ccShowOverlayFor('closed');
+		console.log('JSPM is not installed or not running!');
+		statusUpdate('notinstalled');
+		ccShowOverlayFor('notinstalled');
 		return false;
 	}
 
-	if (JSPM.JSPrintManager.websocket_status == JSPM.WSStatus.Open) {
-		let socketStatus = 'connected';
-		statusUpdate(socketStatus);
+	const status = JSPM.JSPrintManager.websocket_status;
+	const WS = JSPM.WSStatus;
+
+	if (status == WS.Open) {
+		console.log('JSPM is running');
+		statusUpdate('connected');
 		ccHideOverlay();
 		return true;
 	}
-	else if (JSPM.JSPrintManager.websocket_status == JSPM.WSStatus.Closed) {
-		let socketStatus = 'closed';
-		statusUpdate(socketStatus);
+
+	if (status == WS.Closed) {
+		console.log('JSPM websocket connection closed!');
+		statusUpdate('closed');
 		ccShowOverlayFor('closed');
 		return false;
 	}
-	else if (JSPM.JSPrintManager.websocket_status == JSPM.WSStatus.Blocked) {
-		let socketStatus = 'blocked';
-		statusUpdate(socketStatus);
+
+	if (status == WS.Blocked) {
+		console.log('JSPM has blocked this website!');
+		statusUpdate('blocked');
 		ccShowOverlayFor('blocked');
 		return false;
 	}
-	// --- NEW (9.0.3): WSStatus.SslModeMismatch ---
-	else if (JSPM.WSStatus.SslModeMismatch != null &&
-		JSPM.JSPrintManager.websocket_status == JSPM.WSStatus.SslModeMismatch) {
-		statusUpdate('sslmismatch');
-		ccShowOverlayFor('closed');
-		return false;
-	}
-	else if (JSPM.WSStatus.CertificateError != null &&
-		JSPM.JSPrintManager.websocket_status == JSPM.WSStatus.CertificateError) {
-		statusUpdate('closed');
-		ccShowOverlayFor('closed');
-		return false;
-	}
-	else if (JSPM.WSStatus.ConnectionError != null &&
-		JSPM.JSPrintManager.websocket_status == JSPM.WSStatus.ConnectionError) {
-		statusUpdate('closed');
-		ccShowOverlayFor('closed');
-		return false;
-	}
-};
 
-//Change color and status
-function statusUpdate(status) { 
+	if (WS.WaitingForUserResponse != null && status == WS.WaitingForUserResponse) {
+		console.log('JSPM is waiting for a user response in the Client App.');
+		statusUpdate('connecting');
+		return false;
+	}
+
+	if (WS.NotInstalled != null && status == WS.NotInstalled) {
+		console.log('JSPM is not installed or not running!');
+		statusUpdate('notinstalled');
+		ccShowOverlayFor('notinstalled');
+		return false;
+	}
+
+	if (WS.CertificateError != null && status == WS.CertificateError) {
+		console.log('A TLS/SSL certificate error prevented the JSPM WebSocket Secure connection.');
+		statusUpdate('certificate');
+		ccShowOverlayFor('certificate');
+		return false;
+	}
+
+	if (WS.ConnectionError != null && status == WS.ConnectionError) {
+		console.log('A generic network error prevented the JSPM WebSocket connection (e.g. firewall, DNS failure).');
+		statusUpdate('connection');
+		ccShowOverlayFor('connection');
+		return false;
+	}
+
+	if (WS.SslModeMismatch != null && status == WS.SslModeMismatch) {
+		console.log('SSL mode mismatch: page wss/ws setting does not match the Client App SSL setting.');
+		statusUpdate('sslmismatch');
+		ccShowOverlayFor('sslmismatch');
+		return false;
+	}
+
+	console.log('JSPM websocket status unknown:', status);
+	statusUpdate('closed');
+	ccShowOverlayFor('closed');
+	return false;
+}
+
+function statusUpdate(status) {
 	const normalized = ccNormalizeStatus(status);
 	const label = ccStatusLabel(normalized);
 	const el = ccGetSocketStatusElement();
 	if (el) {
-		el.classList.remove('is-connected', 'is-closed', 'is-blocked', 'is-connecting');
+		el.classList.remove(
+			'is-connected',
+			'is-closed',
+			'is-blocked',
+			'is-connecting'
+		);
 		el.classList.add(ccStatusClass(normalized));
 		el.textContent = label;
 	}
-	// Safety: also hide overlay when connected via generic updates
 	if (normalized === 'connected') ccHideOverlay();
 	if (normalized === 'connected' && typeof globalThis !== 'undefined' && globalThis.jQuery) {
 		globalThis.jQuery('#download-button').hide();
 	}
-};
+}
 
 // Single-run status check to handle cases where the connector isn't started at all
-(function ccRunStatusOnce(){
-	if (globalThis.__ccStatusInit) return; // prevent duplicates across script loads
+(function ccRunStatusOnce() {
+	if (globalThis.__ccStatusInit) return;
 	globalThis.__ccStatusInit = true;
 	const run = () => { try { jspmWSStatus(); } catch { /* handled inside jspmWSStatus */ } };
 	if (document.readyState === 'loading') {

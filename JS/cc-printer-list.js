@@ -1,17 +1,20 @@
 // WebSocket / license settings for JSPrintManager 9.0.3
-// API key comes from JS/cc-license-config.js (gitignored). See cc-license-config.example.js.
+// API key from JS/cc-license-config.js (gitignored). See cc-license-config.example.js.
 JSPM.JSPrintManager.auto_reconnect = true;
 JSPM.JSPrintManager.license_url = "https://altec-connect.nl/license/v9/";
-JSPM.JSPrintManager.license_authorization_header =
-	(window.CC_LICENSE && window.CC_LICENSE.authorizationHeader) || "";
-if (!JSPM.JSPrintManager.license_authorization_header) {
-	console.warn('Missing JS/cc-license-config.js — copy from cc-license-config.example.js');
-}
-
-// First argument `true` = secure WebSocket (wss://localhost:29503).
-// If the Client App has SSL disabled, 9.0.3 reports WSStatus.SslModeMismatch immediately.
+(function applyLicenseKey() {
+	var apiKey = window.CC_LICENSE && window.CC_LICENSE.apiKey;
+	if (!apiKey || apiKey.indexOf('paste_the') !== -1) {
+		console.warn('Set a real apiKey in JS/cc-license-config.js (gitignored).');
+		return;
+	}
+	JSPM.JSPrintManager.license_authorization_header = "";
+	JSPM.JSPrintManager.license_custom_headers = "X-Api-Key: " + apiKey;
+})();
 JSPM.JSPrintManager.start(true, 'localhost', 29503);
 
+// All WSStatus values are handled inside jspmWSStatus() (Open/Closed/Blocked/NotInstalled/
+// CertificateError/ConnectionError/SslModeMismatch). getPrinterList only runs when Open.
 JSPM.JSPrintManager.WS.onStatusChanged = function () {
 	getPrinterList();
 };

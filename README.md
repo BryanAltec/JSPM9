@@ -41,15 +41,25 @@ cp JS/cc-license-config.example.js JS/cc-license-config.js
 
 ```js
 window.CC_LICENSE = {
-  authorizationHeader: "Bearer cc_your_key_here"
+  apiKey: "cc_your_key_here"
 };
 ```
 
+The page connects like this:
+
+```js
+JSPM.JSPrintManager.license_url = "https://altec-connect.nl/license/v9/";
+JSPM.JSPrintManager.license_custom_headers = "X-Api-Key: <apiKey>";
+JSPM.JSPrintManager.auto_reconnect = true;
+JSPM.JSPrintManager.start(true, 'localhost', 29503);
+```
+
+Notes:
+- Do **not** put `timestamp` on `license_url` — JSPrintManager adds it.
+- Auth is via `license_custom_headers` (`X-Api-Key`). Do not also set a different Bearer/`?key=` value.
+- A valid response body is `owner|sha256`. Client **9.0.26+** also receives license response headers from the server (the webpage does not set those).
+
 3. Reload `layout.html`.
-
-License endpoint used by the page:
-
-`https://altec-connect.nl/license/v9/`
 
 ## Main files
 

@@ -1,5 +1,7 @@
-// Copy this file to cc-license-config.js and paste your Cloud Connector license key.
+// Copy this file to cc-license-config.js and paste your Cloud Connector API key.
 // cc-license-config.js is gitignored and must not be committed.
+//
+// Applied as: license_custom_headers = "X-Api-Key: <apiKey>"
 window.CC_LICENSE = {
-	authorizationHeader: "Bearer cc_paste_the_key_here"
+	apiKey: "cc_paste_the_api_key_here"
 };
